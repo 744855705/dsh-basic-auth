@@ -7,7 +7,7 @@
 - 单账号；密码只以 scrypt 派生值存进 DSH 凭据库，明文不落盘、不进日志
 - 登录页零 JS、无外部资源，适配浅色 / 深色
 
-最低支持 **DSH 0.2.3-alpha.1**（`engines.dsh: ^0.2.3-alpha.1`），在 `0.2.3-alpha.1` 与 `0.2.3-alpha.2` 上验证。
+兼容 **DSH 0.2.3-alpha.1 – 0.3.x**（`engines.dsh: ^0.2.3-alpha.1 || ^0.3.0-alpha.1`，0.4.0 起拒绝加载）。在 `0.2.3-alpha.1`、`0.2.3-alpha.2` 与 `0.3.0-rc.1` 上验证。
 
 ## 安装
 
@@ -113,6 +113,8 @@ plugin_manager action: remove_bundle, target: @744855705/dsh-basic-auth
 
 DSH 升级后先在插件列表确认本插件状态为 `applied`（不是 `failed` / `overridden`），再跑一遍下面的命令。把 `http://127.0.0.1:3080` 换成你的实际地址；未设置账号时先完成首次设置。
 
+> 限流会被排在最后：锁定状态在内存里保留 `lockoutMs`（默认 60 秒），先跑限流再登录会让后面的步骤全部拿到 `429`。
+
 ```sh
 # 1 未登录根页：401 + text/html + 含 username 输入框
 curl -si http://127.0.0.1:3080/ | head -20
@@ -121,12 +123,12 @@ curl -si http://127.0.0.1:3080/ | head -20
 curl -si -c /tmp/jar -X POST http://127.0.0.1:3080/__basic-auth/setup \
   -d 'username=admin&password=S3cret-pass&confirm=S3cret-pass'
 
-# 3 错误密码：401，统一文案
-curl -si -X POST http://127.0.0.1:3080/__basic-auth/login -d 'username=admin&password=wrong'
+# 3 已初始化后 setup 关闭，期望 409
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:3080/__basic-auth/setup \
+  -d 'username=hacker&password=whatever&confirm=whatever'
 
-# 4 限流：第 6 次起 429 + Retry-After
-for i in 1 2 3 4 5 6; do curl -s -o /dev/null -w '%{http_code}\n' \
-  -X POST http://127.0.0.1:3080/__basic-auth/login -d 'username=admin&password=wrong'; done
+# 4 错误密码：401，统一文案
+curl -si -X POST http://127.0.0.1:3080/__basic-auth/login -d 'username=admin&password=wrong'
 
 # 5 正确密码：303 + Set-Cookie；带 cookie 根页 200（应用 HTML）
 curl -si -c /tmp/jar -X POST http://127.0.0.1:3080/__basic-auth/login \
@@ -141,9 +143,9 @@ curl -s -o /dev/null -w '%{http_code}\n'           http://127.0.0.1:3080/api/
 curl -s 'http://127.0.0.1:3080/?token=bogus' | grep -c 'basic-auth'   # 期望 0
 curl -s 'http://127.0.0.1:3080/?login=qr'    | grep -c 'basic-auth'   # 期望 0
 
-# 8 已初始化后 setup 关闭，期望 409
-curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:3080/__basic-auth/setup \
-  -d 'username=hacker&password=whatever&confirm=whatever'
+# 8 限流：连续失败第 5 次触发锁定，之后返回 429 + Retry-After
+for i in 1 2 3 4 5 6; do curl -s -o /dev/null -w '%{http_code}\n' \
+  -X POST http://127.0.0.1:3080/__basic-auth/login -d 'username=admin&password=wrong'; done
 ```
 
 再人工确认：浏览器登录后应用完整可用（含 WebSocket 流）、刷新与重开浏览器免登录、插件列表标题/描述/图标正常。
@@ -165,7 +167,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:3080/__basic-a
 | `429` 且 `Retry-After` 很长 | 该来源连续失败触发锁定；等待或重启 Host 清空内存计数 |
 | 插件加载失败，提示 `basic-auth/session` 或 `basic-auth/account` 格式无效 | 凭据记录损坏；按「重置」删除记录并重启 |
 | 安装报 `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION` | 这是 pnpm 对**现有 profile lockfile** 的供应链校验（与插件无关）：lockfile 里有发布未满 24 小时的包。等该条目过观察期后重试，或临时把 profile `pnpm-workspace.yaml` 的 `minimumReleaseAge` 设为 `0`、装完立即恢复 |
-| 安装报 `incompatible-version` | DSH 版本低于 0.2.3-alpha.1，或高于 0.3.0 |
+| 安装报 `incompatible-version` | DSH 版本不在 `^0.2.3-alpha.1 \|\| ^0.3.0-alpha.1` 内：低于 0.2.3-alpha.1，或 0.4.0 及以上。升级插件版本；版本豁免只是风险接受，不是修复 |
 | 安装时 git 拉取失败 | 检查 `git ls-remote <spec>` 能否在本机完成；公开仓库不需要 token |
 | 浏览器提交设置/登录返回纯 `forbidden` | 页面 `Referrer-Policy` 为 `no-referrer` 时 Chromium 会发 `Origin: null`；本插件 1.0.3 起改用 `same-origin` |
 
