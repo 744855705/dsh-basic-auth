@@ -16,8 +16,8 @@
 推荐钉到 40 位 commit，这样插件列表会提供 git 更新：
 
 ```text
-https://github.com/744855705/dsh-basic-auth.git#ed82a684f9fb06b33586b7d8697328e99e5b4f7a
-github:744855705/dsh-basic-auth#ed82a684f9fb06b33586b7d8697328e99e5b4f7a
+https://github.com/744855705/dsh-basic-auth.git#491446f9317987d0600da8f553e433141720dd4e
+github:744855705/dsh-basic-auth#491446f9317987d0600da8f553e433141720dd4e
 ```
 
 两种安装入口等价：
